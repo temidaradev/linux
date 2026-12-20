@@ -716,6 +716,8 @@
  */
 &clpc {
 	apple,ane-cpu-opp = <&t6040_p1_opp_3756>;
+	apple,gpu-busy-memory-states = <0 2 4 5>, <0 0 0 2>;
+	apple,gpu-busy-permille = <160 500 800>;
 };
 
 #include "t6040-pmgr.dtsi"
