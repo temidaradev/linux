@@ -3252,6 +3252,7 @@
 		reset-gpios = <&pinctrl 5 GPIO_ACTIVE_LOW>;
 		bus-range = <2 2>;
 		pwren-gpios = <&smc_gpio 0x19 GPIO_ACTIVE_HIGH>;
+		card-detect-gpios = <&smc_gpio 0x02 GPIO_ACTIVE_HIGH>;
 		supports-clkreq;
 		#address-cells = <3>;
 		#size-cells = <2>;
@@ -3272,6 +3273,15 @@
 			wp-inverted;
 		};
 	};
+};
+
+/*
+ * The SD reader's card detect is the SMC's gP02 on T6040/T6041
+ * (gP09 is an output there): it reports a card while the reader is off.
+ */
+&smc_gpio {
+	interrupt-controller;
+	#interrupt-cells = <2>;
 };
 
 /*
