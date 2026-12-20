@@ -109,8 +109,12 @@ const MCA_CONFIG_LEN: usize = 109;
 const MCA_MCLK_FREQ: usize = 0x0c;
 const MCA_CLKGEN_DIV: usize = 0x1c;
 const MCA_SYNC_COUNT: usize = 0x2f;
-/// The jack's rates: the codec and the bit clock (64 per frame) take both.
-const JACK_RATES: u32 = bindings::SNDRV_PCM_RATE_48000 | bindings::SNDRV_PCM_RATE_96000;
+/// The jack's rates: the codec and the bit clock (64 per frame) take all four.
+const JACK_RATES: u32 = bindings::SNDRV_PCM_RATE_44100
+    | bindings::SNDRV_PCM_RATE_48000
+    | bindings::SNDRV_PCM_RATE_88200
+    | bindings::SNDRV_PCM_RATE_96000;
+const JACK_RATE_MIN: u32 = 44100;
 const JACK_RATE_MAX: u32 = 96000;
 
 #[repr(C)]
@@ -1980,10 +1984,11 @@ impl DaiOps {
     }
 }
 
-/// A jack playback stream: 48 or 96 kHz (`Service::set_clock_rate`).
+/// A jack playback stream: 44.1, 48, 88.2 or 96 kHz (`Service::set_clock_rate`).
 fn jack_out_stream(name: &'static CStr) -> bindings::snd_soc_pcm_stream {
     bindings::snd_soc_pcm_stream {
         rates: JACK_RATES,
+        rate_min: JACK_RATE_MIN,
         rate_max: JACK_RATE_MAX,
         ..stream(name, PLAYBACK_FORMATS, JACK_CHANNELS)
     }
