@@ -57,9 +57,11 @@ struct dcpavserv {
 
 /*
  * How often, and how far apart, an EDID read the firmware answered without
- * data is probed again: by this path and by the T8132 external one.
+ * data is probed again: by this path and by the T8132 external one. The
+ * budget covers a cold external display processor and link bring-up after a
+ * hotplug; a shorter one gives up before the sink's EDID is readable.
  */
-#define DCPAVSERV_EDID_RETRIES 5
+#define DCPAVSERV_EDID_RETRIES 20
 #define DCPAVSERV_EDID_RETRY_MS 500
 
 /* The 14.7 external role: close the AV client before the sink is released. */
