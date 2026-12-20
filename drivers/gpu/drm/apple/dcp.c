@@ -2293,16 +2293,19 @@ VISIBLE_IF_KUNIT void dcp_swap_watchdog(struct work_struct *work)
 	if (!iomfb_retire_dropped_present_h17p(dcp, &attachment))
 		return;
 	/*
-	 * The display it was started for went (its attachment, carried from
-	 * its SwapStart): nothing to retrain, and the pipeline's connector may
-	 * hold another display by now. Only the flip is completed, so that the
-	 * commit waiting for it goes on. Decided under hpd_mutex, where a
-	 * detach counts itself, and retrained under it: a detach after the
-	 * retirement is seen here, and one after this finds the retrain done
+	 * The display it was started for went: on a Type-C output its attachment,
+	 * carried from its SwapStart, differs from the detach count; on a fixed
+	 * HDMI output HPD is low. Nothing to retrain, and the pipeline's
+	 * connector may hold another display by now. Only the flip is completed,
+	 * so that the commit waiting for it goes on. Decided under hpd_mutex,
+	 * where a detach counts itself, and retrained under it: a detach after
+	 * the retirement is seen here, and one after this finds the retrain done
 	 * for the display it takes away.
 	 */
 	guard(mutex)(&dcp->hpd_mutex);
-	if (attachment != dcp->typec_unplugs) {
+	if (attachment != dcp->typec_unplugs ||
+	    (!dcp_is_typec_output(dcp) && dcp->hdmi_hpd &&
+	     dcp_hdmi_hpd_value(dcp) <= 0)) {
 		dev_info(dcp->dev, "swap of a display that went retired\n");
 		dcp_drm_crtc_vblank(dcp->crtc);
 		return;
@@ -7765,7 +7768,7 @@ int dcp_poweron(struct platform_device *pdev)
 			WRITE_ONCE(dcp->typec_poweron_hpd, false);
 		}
 	} else if (dcp->hdmi_hpd) {
-		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
+		bool connected = dcp_hdmi_hpd_value(dcp);
 		dev_info(dcp->dev, "%s: DP2HDMI HPD connected:%d\n", __func__, connected);
 
 		/* A yielded hybrid is about to take a Type-C display. */
@@ -7999,16 +8002,18 @@ static bool dcp_crtc_poweroff(struct platform_device *pdev)
 	}
 
 	/*
-	 * A Type-C CRTC turned off after its display was unplugged (see
-	 * below, where its own connection is left alone): a present in flight
-	 * for that display may never complete, and the power-off waits behind
-	 * it on the queue's firmware. Its watchdog retires it
+	 * A Type-C or fixed HDMI CRTC turned off after its display was unplugged
+	 * (see below, where the Type-C connection is left alone): a present in
+	 * flight for that display may never complete, and the power-off waits
+	 * behind it on the queue's firmware. Its watchdog retires it
 	 * (iomfb_present_lost()). Any other power-off stops the watchdog, as
 	 * the display that is still there completes its present.
 	 */
 	if (dcp_is_typec_output(dcp)) {
 		scoped_guard(mutex, &dcp->hpd_mutex)
 			display_gone = dcp->typec_unplugs != dcp->crtc_unplugs;
+	} else if (dcp->hdmi_hpd) {
+		display_gone = dcp_hdmi_hpd_value(dcp) <= 0;
 	}
 	if (display_gone)
 		iomfb_present_lost(dcp, true);
@@ -8138,7 +8143,7 @@ static bool dcp_crtc_poweroff(struct platform_device *pdev)
 			dcp_dptx_disconnect(dcp, 1);
 		}
 	} else if (dcp->hdmi_hpd) {
-		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
+		bool connected = dcp_hdmi_hpd_value(dcp);
 		if (!connected) {
 			disconnected_hpd_event(dcp->connector);
 			dcp_dptx_disconnect(dcp, 0);

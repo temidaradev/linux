@@ -1667,7 +1667,7 @@ static void dcp_hdmi_recheck_work(struct work_struct *work)
  * System sleep, hibernation freeze, and driver unbind restore the request
  * before handing control back to the platform or firmware.
  */
-static int dcp_hdmi_hpd_value(struct apple_dcp *dcp)
+int dcp_hdmi_hpd_value(struct apple_dcp *dcp)
 {
 	KUNIT_STATIC_STUB_REDIRECT(dcp_hdmi_hpd_value, dcp);
 	return gpiod_get_value_cansleep(dcp->hdmi_hpd);

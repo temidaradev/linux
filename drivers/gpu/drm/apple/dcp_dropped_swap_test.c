@@ -2,6 +2,7 @@
 /* Copyright 2026 Ryan Murray */
 
 #include <kunit/platform_device.h>
+#include <kunit/static_stub.h>
 #include <kunit/test.h>
 #include <linux/delay.h>
 #include <linux/jiffies.h>
@@ -833,6 +834,73 @@ static void dropped_present_fixed_hdmi_test(struct kunit *test)
 	KUNIT_EXPECT_FALSE(test, READ_ONCE(dcp->mode_state.valid));
 }
 
+static int fixed_hdmi_unplug_hpd(struct apple_dcp *dcp)
+{
+	return 0;
+}
+
+/*
+ * A fixed HDMI display went under an accepted swap (HPD low): the present
+ * belongs to the display that went, so the watchdog retires it and completes
+ * the flip without retraining the pipeline.
+ */
+static void fixed_hdmi_unplug_retires_present_test(struct kunit *test)
+{
+	struct dropped_test *t = dropped_test_external(test);
+	struct apple_dcp *dcp = &t->dcp;
+
+	dcp->fixed_connector_type = DRM_MODE_CONNECTOR_HDMIA;
+	dcp->hdmi_hpd = ERR_PTR(-ENODEV);
+	kunit_activate_static_stub(test, dcp_hdmi_hpd_value, fixed_hdmi_unplug_hpd);
+	KUNIT_ASSERT_FALSE(test, dcp_has_panel(dcp));
+
+	dropped_test_present(test, t, 0, &t->fb[1]);
+	KUNIT_EXPECT_TRUE(test, delayed_work_pending(&dcp->swap_watchdog_wq));
+	KUNIT_EXPECT_EQ(test, iomfb_queue_settle(dcp, msecs_to_jiffies(2000)), 0);
+	KUNIT_EXPECT_FALSE(test, READ_ONCE(dcp->crashed));
+	KUNIT_EXPECT_TRUE(test, dcp_present_was_retired_h17p(&dcp->present_state_h17p,
+							     DROPPED_SWAP_ID));
+	KUNIT_EXPECT_FALSE(test, delayed_work_pending(&dcp->iomfb.timeout));
+	KUNIT_EXPECT_EQ(test, dcp->swap_watchdog_retrains, 0U);
+	flush_delayed_work(&dcp->swap_watchdog_wq);
+	KUNIT_EXPECT_TRUE(test, READ_ONCE(dcp->mode_state.valid));
+}
+
+/*
+ * The CRTC of a fixed HDMI display that went is powered off while its
+ * accepted swap is still in flight (the firmware swallowed it): the
+ * power-off keeps the watchdog that retires the present instead of
+ * cancelling it, so the queue settles and is not left to its ten second
+ * timeout, which declares the coprocessor crashed and refuses sleep.
+ */
+static void fixed_hdmi_unplug_poweroff_watchdog_test(struct kunit *test)
+{
+	struct dropped_test *t = unplug_test_init(test);
+	struct apple_dcp *dcp = &t->dcp;
+
+	/* The unplug was reported: a fixed HDMI output with HPD low, mode gone. */
+	dcp->fixed_connector_type = DRM_MODE_CONNECTOR_HDMIA;
+	dcp->connector_type = DRM_MODE_CONNECTOR_HDMIA;
+	dcp->active_typec_route = NULL;
+	dcp->hdmi_hpd = ERR_PTR(-ENODEV);
+	dcp->mode_state.valid = false;
+	kunit_activate_static_stub(test, dcp_hdmi_hpd_value, fixed_hdmi_unplug_hpd);
+
+	dropped_test_present(test, t, 0, &t->fb[1]);
+	KUNIT_ASSERT_TRUE(test, delayed_work_pending(&dcp->swap_watchdog_wq));
+
+	dcp_poweroff(t->pdev);
+	KUNIT_EXPECT_TRUE(test, delayed_work_pending(&dcp->swap_watchdog_wq));
+
+	KUNIT_EXPECT_EQ(test, iomfb_queue_settle(dcp, msecs_to_jiffies(2000)), 0);
+	KUNIT_EXPECT_FALSE(test, READ_ONCE(dcp->crashed));
+	KUNIT_EXPECT_TRUE(test, dcp_present_was_retired_h17p(&dcp->present_state_h17p,
+							     t->present[0].swap_id));
+	KUNIT_EXPECT_FALSE(test, delayed_work_pending(&dcp->iomfb.timeout));
+	KUNIT_EXPECT_EQ(test, dcp->swap_watchdog_retrains, 0U);
+	unplug_test_expect_settled(test, t);
+}
+
 /* A built-in panel keeps its swaps unwatched, as before. */
 static void panel_swap_unwatched_test(struct kunit *test)
 {
@@ -1419,6 +1487,8 @@ static struct kunit_case dropped_swap_cases[] = {
 	KUNIT_CASE(unplug_reported_late_test),
 	KUNIT_CASE(unqueued_unplugged_session_test),
 	KUNIT_CASE(dropped_present_fixed_hdmi_test),
+	KUNIT_CASE(fixed_hdmi_unplug_retires_present_test),
+	KUNIT_CASE(fixed_hdmi_unplug_poweroff_watchdog_test),
 	KUNIT_CASE(panel_swap_unwatched_test),
 	KUNIT_CASE(dropped_present_buffers_test),
 	KUNIT_CASE(completed_present_kept_test),

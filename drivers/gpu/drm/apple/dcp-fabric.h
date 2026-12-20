@@ -205,6 +205,7 @@ void dcp_fabric_hdmi_converter_sleep_off(struct apple_dcp *dcp);
 void dcp_fabric_hdmi_converter_idle(struct apple_dcp *dcp);
 irqreturn_t dcp_dp2hdmi_hpd_edge(int irq, void *data);
 irqreturn_t dcp_dp2hdmi_hpd(int irq, void *data);
+int dcp_hdmi_hpd_value(struct apple_dcp *dcp);
 void dcp_fabric_shutdown_dptx(struct apple_dcp *dcp);
 void dcp_fabric_release_fixed_xbar_idle(struct apple_dcp *dcp);
 
